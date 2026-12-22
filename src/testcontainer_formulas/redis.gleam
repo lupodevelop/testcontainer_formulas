@@ -37,6 +37,7 @@ pub opaque type RedisConfig {
     extra_wait: Option(wait.WaitStrategy),
     network: Option(String),
     name: Option(String),
+    customise: fn(container.ContainerSpec) -> container.ContainerSpec,
   )
 }
 
@@ -48,6 +49,7 @@ pub fn new() -> RedisConfig {
     extra_wait: None,
     network: None,
     name: None,
+    customise: fn(spec) { spec },
   )
 }
 
@@ -98,6 +100,17 @@ pub fn with_name(c: RedisConfig, n: String) -> RedisConfig {
   RedisConfig(..c, name: Some(n))
 }
 
+/// Customises the container with any `testcontainer/container` builder, such as
+/// `with_env` or `with_readonly_bind`. Runs after the formula has configured
+/// it, so `wait_for` replaces the default readiness check. Repeated calls all
+/// apply, in order.
+pub fn with_spec(
+  c: RedisConfig,
+  customise: fn(container.ContainerSpec) -> container.ContainerSpec,
+) -> RedisConfig {
+  RedisConfig(..c, customise: fn(spec) { customise(c.customise(spec)) })
+}
+
 /// Builds the `Formula(RedisContainer)` ready to pass to
 /// `testcontainer.with_formula/2`.
 pub fn formula(c: RedisConfig) -> formula.Formula(RedisContainer) {
@@ -128,7 +141,7 @@ pub fn formula(c: RedisConfig) -> formula.Formula(RedisContainer) {
     Some(n) -> with_net |> container.with_name(n)
   }
 
-  formula.new(final_spec, fn(running) {
+  formula.new(c.customise(final_spec), fn(running) {
     use mapped_port <- result.try(container.host_port(running, redis_port))
     let host = container.host(running)
     let url = case c.password {

@@ -1,5 +1,6 @@
 import cowl
 import gleam/dict
+import gleam/option.{Some}
 import gleam/string
 import gleeunit
 import gleeunit/should
@@ -271,4 +272,107 @@ pub fn redis_extra_wait_timeout_test() {
   assert_extra_wait_timeout(fn(extra) {
     redis.new() |> redis.with_extra_wait(extra) |> redis.formula()
   })
+}
+
+// ---------------------------------------------------------------------------
+// with_spec: customises the container after the formula has configured it.
+// ---------------------------------------------------------------------------
+
+fn assert_with_spec(
+  build: fn(fn(container.ContainerSpec) -> container.ContainerSpec) ->
+    formula.Formula(output),
+) -> Nil {
+  let default = build(fn(spec) { spec }) |> formula.spec
+  let custom =
+    build(container.with_label(_, "team", "core"))
+    |> formula.spec
+  container.labels(custom) |> should.equal([#("team", "core")])
+  container.ports(custom) |> should.equal(container.ports(default))
+  container.wait_strategy(custom)
+  |> should.equal(container.wait_strategy(default))
+}
+
+pub fn postgres_with_spec_test() {
+  assert_with_spec(fn(customise) {
+    postgres.new() |> postgres.with_spec(customise) |> postgres.formula()
+  })
+}
+
+pub fn postgres_with_spec_applies_every_call_test() {
+  let spec =
+    postgres.new()
+    |> postgres.with_spec(container.with_name(_, "first"))
+    |> postgres.with_spec(container.with_label(_, "team", "core"))
+    |> postgres.formula()
+    |> formula.spec
+  container.name(spec) |> should.equal(Some("first"))
+  container.labels(spec) |> should.equal([#("team", "core")])
+}
+
+pub fn mysql_with_spec_test() {
+  assert_with_spec(fn(customise) {
+    mysql.new() |> mysql.with_spec(customise) |> mysql.formula()
+  })
+}
+
+pub fn mysql_with_spec_applies_every_call_test() {
+  let spec =
+    mysql.new()
+    |> mysql.with_spec(container.with_name(_, "first"))
+    |> mysql.with_spec(container.with_label(_, "team", "core"))
+    |> mysql.formula()
+    |> formula.spec
+  container.name(spec) |> should.equal(Some("first"))
+  container.labels(spec) |> should.equal([#("team", "core")])
+}
+
+pub fn mongo_with_spec_test() {
+  assert_with_spec(fn(customise) {
+    mongo.new() |> mongo.with_spec(customise) |> mongo.formula()
+  })
+}
+
+pub fn mongo_with_spec_applies_every_call_test() {
+  let spec =
+    mongo.new()
+    |> mongo.with_spec(container.with_name(_, "first"))
+    |> mongo.with_spec(container.with_label(_, "team", "core"))
+    |> mongo.formula()
+    |> formula.spec
+  container.name(spec) |> should.equal(Some("first"))
+  container.labels(spec) |> should.equal([#("team", "core")])
+}
+
+pub fn rabbitmq_with_spec_test() {
+  assert_with_spec(fn(customise) {
+    rabbitmq.new() |> rabbitmq.with_spec(customise) |> rabbitmq.formula()
+  })
+}
+
+pub fn rabbitmq_with_spec_applies_every_call_test() {
+  let spec =
+    rabbitmq.new()
+    |> rabbitmq.with_spec(container.with_name(_, "first"))
+    |> rabbitmq.with_spec(container.with_label(_, "team", "core"))
+    |> rabbitmq.formula()
+    |> formula.spec
+  container.name(spec) |> should.equal(Some("first"))
+  container.labels(spec) |> should.equal([#("team", "core")])
+}
+
+pub fn redis_with_spec_test() {
+  assert_with_spec(fn(customise) {
+    redis.new() |> redis.with_spec(customise) |> redis.formula()
+  })
+}
+
+pub fn redis_with_spec_applies_every_call_test() {
+  let spec =
+    redis.new()
+    |> redis.with_spec(container.with_name(_, "first"))
+    |> redis.with_spec(container.with_label(_, "team", "core"))
+    |> redis.formula()
+    |> formula.spec
+  container.name(spec) |> should.equal(Some("first"))
+  container.labels(spec) |> should.equal([#("team", "core")])
 }

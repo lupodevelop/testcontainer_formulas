@@ -46,6 +46,7 @@ pub opaque type RabbitMqConfig {
     extra_wait: Option(wait.WaitStrategy),
     network: Option(String),
     name: Option(String),
+    customise: fn(container.ContainerSpec) -> container.ContainerSpec,
   )
 }
 
@@ -59,6 +60,7 @@ pub fn new() -> RabbitMqConfig {
     extra_wait: None,
     network: None,
     name: None,
+    customise: fn(spec) { spec },
   )
 }
 
@@ -114,6 +116,17 @@ pub fn with_name(c: RabbitMqConfig, n: String) -> RabbitMqConfig {
   RabbitMqConfig(..c, name: Some(n))
 }
 
+/// Customises the container with any `testcontainer/container` builder, such as
+/// `with_env` or `with_readonly_bind`. Runs after the formula has configured
+/// it, so `wait_for` replaces the default readiness check. Repeated calls all
+/// apply, in order.
+pub fn with_spec(
+  c: RabbitMqConfig,
+  customise: fn(container.ContainerSpec) -> container.ContainerSpec,
+) -> RabbitMqConfig {
+  RabbitMqConfig(..c, customise: fn(spec) { customise(c.customise(spec)) })
+}
+
 /// Builds the `Formula(RabbitMqContainer)` ready to pass to
 /// `testcontainer.with_formula/2`.
 pub fn formula(c: RabbitMqConfig) -> formula.Formula(RabbitMqContainer) {
@@ -141,7 +154,7 @@ pub fn formula(c: RabbitMqConfig) -> formula.Formula(RabbitMqContainer) {
     Some(n) -> with_net |> container.with_name(n)
   }
 
-  formula.new(final_spec, fn(running) {
+  formula.new(c.customise(final_spec), fn(running) {
     use mapped_amqp <- result.try(container.host_port(running, amqp_port))
     use mapped_management <- result.try(container.host_port(
       running,

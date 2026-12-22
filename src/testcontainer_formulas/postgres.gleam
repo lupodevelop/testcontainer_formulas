@@ -45,6 +45,7 @@ pub opaque type PostgresConfig {
     extra_wait: Option(wait.WaitStrategy),
     network: Option(String),
     name: Option(String),
+    customise: fn(container.ContainerSpec) -> container.ContainerSpec,
   )
 }
 
@@ -58,6 +59,7 @@ pub fn new() -> PostgresConfig {
     extra_wait: None,
     network: None,
     name: None,
+    customise: fn(spec) { spec },
   )
 }
 
@@ -116,6 +118,17 @@ pub fn with_name(c: PostgresConfig, n: String) -> PostgresConfig {
   PostgresConfig(..c, name: Some(n))
 }
 
+/// Customises the container with any `testcontainer/container` builder, such as
+/// `with_env` or `with_readonly_bind`. Runs after the formula has configured
+/// it, so `wait_for` replaces the default readiness check. Repeated calls all
+/// apply, in order.
+pub fn with_spec(
+  c: PostgresConfig,
+  customise: fn(container.ContainerSpec) -> container.ContainerSpec,
+) -> PostgresConfig {
+  PostgresConfig(..c, customise: fn(spec) { customise(c.customise(spec)) })
+}
+
 /// Builds the `Formula(PostgresContainer)` ready to pass to
 /// `testcontainer.with_formula/2`.
 pub fn formula(c: PostgresConfig) -> formula.Formula(PostgresContainer) {
@@ -143,7 +156,7 @@ pub fn formula(c: PostgresConfig) -> formula.Formula(PostgresContainer) {
     Some(n) -> with_net |> container.with_name(n)
   }
 
-  formula.new(final_spec, fn(running) {
+  formula.new(c.customise(final_spec), fn(running) {
     use mapped_port <- result.try(container.host_port(running, pg_port))
     let host = container.host(running)
     use pass <- cowl.with_secret(c.password)

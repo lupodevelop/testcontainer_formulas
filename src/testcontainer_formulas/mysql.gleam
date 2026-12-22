@@ -46,6 +46,7 @@ pub opaque type MysqlConfig {
     extra_wait: Option(wait.WaitStrategy),
     network: Option(String),
     name: Option(String),
+    customise: fn(container.ContainerSpec) -> container.ContainerSpec,
   )
 }
 
@@ -60,6 +61,7 @@ pub fn new() -> MysqlConfig {
     extra_wait: None,
     network: None,
     name: None,
+    customise: fn(spec) { spec },
   )
 }
 
@@ -127,6 +129,17 @@ pub fn with_name(c: MysqlConfig, n: String) -> MysqlConfig {
   MysqlConfig(..c, name: Some(n))
 }
 
+/// Customises the container with any `testcontainer/container` builder, such as
+/// `with_env` or `with_readonly_bind`. Runs after the formula has configured
+/// it, so `wait_for` replaces the default readiness check. Repeated calls all
+/// apply, in order.
+pub fn with_spec(
+  c: MysqlConfig,
+  customise: fn(container.ContainerSpec) -> container.ContainerSpec,
+) -> MysqlConfig {
+  MysqlConfig(..c, customise: fn(spec) { customise(c.customise(spec)) })
+}
+
 /// Builds the `Formula(MysqlContainer)` ready to pass to
 /// `testcontainer.with_formula/2`.
 pub fn formula(c: MysqlConfig) -> formula.Formula(MysqlContainer) {
@@ -160,7 +173,7 @@ pub fn formula(c: MysqlConfig) -> formula.Formula(MysqlContainer) {
     Some(n) -> with_net |> container.with_name(n)
   }
 
-  formula.new(final_spec, fn(running) {
+  formula.new(c.customise(final_spec), fn(running) {
     use mapped_port <- result.try(container.host_port(running, mysql_port))
     let host = container.host(running)
     use pass <- cowl.with_secret(c.password)
