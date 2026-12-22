@@ -19,6 +19,9 @@ gleam add testcontainer
 gleam add testcontainer_formulas
 ```
 
+Version 2 requires `testcontainer` 2.x and `cowl` 2.x. See the
+[changelog](CHANGELOG.md) before upgrading from 1.x.
+
 ## Quick example
 
 ```gleam
@@ -40,6 +43,7 @@ pub fn user_repository_test() {
 
 ## Available formulas
 
+- `testcontainer_formulas/mariadb`
 - `testcontainer_formulas/mongo`
 - `testcontainer_formulas/mysql`
 - `testcontainer_formulas/postgres`

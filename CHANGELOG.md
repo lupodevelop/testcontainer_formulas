@@ -4,6 +4,42 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2.0.0 - 2026-12-22
+
+Changes by Daniele.
+
+### Migration
+
+- `testcontainer` 2.x and `cowl` 2.x are now required. If you use `cowl`
+  directly, replace `cowl.reveal` and `cowl.use_secret` with
+  `cowl.with_secret`.
+- A container that exits before becoming ready now returns `WaitFailed`
+  instead of `WaitTimedOut`. Update code that matches on the latter.
+- Custom Postgres images must provide `pg_isready`.
+- RabbitMQ now defaults to `rabbitmq:4-management`, because 3.x is no longer
+  supported upstream. Use `rabbitmq.with_version("3-management")` to stay on it.
+- The output records have two new fields, `password` and `network_url`. Update
+  code that constructs them or matches on every field.
+
+### Added
+
+- `testcontainer_formulas/mariadb`, defaulting to `mariadb:12.3`.
+- `network_url` in every output: the URL for other containers on the same
+  network, available when the container has both a network and a name.
+- `password` in every output, as a `cowl.Secret`, for drivers that take each
+  connection setting separately.
+- `with_spec` in every formula, to set anything the formula does not cover,
+  such as environment variables, volumes or init scripts.
+
+### Fixed
+
+- Wait for the final Postgres server instead of the temporary one used during
+  initialisation, which could refuse connections right after startup.
+- Honour a timeout longer than 60 seconds set on the strategy passed to
+  `with_extra_wait`, in every formula.
+- Start MySQL when the username is `root`, using `with_password` as the root
+  password.
+
 ## 1.0.0 - 2026-04-29
 
 ### Added
