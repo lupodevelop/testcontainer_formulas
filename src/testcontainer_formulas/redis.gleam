@@ -17,6 +17,7 @@ import testcontainer/formula
 import testcontainer/network
 import testcontainer/port
 import testcontainer/wait
+import testcontainer_formulas/internal/network_address
 import testcontainer_formulas/internal/readiness
 
 /// Typed output handed to the body of `testcontainer.with_formula/2`.
@@ -26,6 +27,10 @@ pub type RedisContainer {
     url: String,
     host: String,
     port: Int,
+    password: Option(cowl.Secret(String)),
+    /// URL for other containers on the same network. `None` unless the
+    /// container has both a network and a name.
+    network_url: Option(String),
   )
 }
 
@@ -141,24 +146,25 @@ pub fn formula(c: RedisConfig) -> formula.Formula(RedisContainer) {
     Some(n) -> with_net |> container.with_name(n)
   }
 
-  formula.new(c.customise(final_spec), fn(running) {
+  let spec = c.customise(final_spec)
+  let url = fn(host, port) {
+    let credentials = case c.password {
+      None -> ""
+      Some(pass) -> ":" <> cowl.with_secret(pass, uri.percent_encode) <> "@"
+    }
+    "redis://" <> credentials <> host <> ":" <> int.to_string(port)
+  }
+
+  formula.new(spec, fn(running) {
     use mapped_port <- result.try(container.host_port(running, redis_port))
     let host = container.host(running)
-    let url = case c.password {
-      None -> "redis://" <> host <> ":" <> int.to_string(mapped_port)
-      Some(pass) ->
-        "redis://:"
-        <> cowl.with_secret(pass, uri.percent_encode)
-        <> "@"
-        <> host
-        <> ":"
-        <> int.to_string(mapped_port)
-    }
     Ok(RedisContainer(
       container: running,
-      url: url,
+      url: url(host, mapped_port),
       host: host,
       port: mapped_port,
+      password: c.password,
+      network_url: network_address.url(spec, url(_, 6379)),
     ))
   })
 }

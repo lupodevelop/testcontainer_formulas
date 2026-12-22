@@ -1,6 +1,7 @@
 import cowl
 import gleam/dict
-import gleam/option.{Some}
+import gleam/list
+import gleam/option.{None, Some}
 import gleam/string
 import gleeunit
 import gleeunit/should
@@ -375,4 +376,121 @@ pub fn redis_with_spec_applies_every_call_test() {
     |> formula.spec
   container.name(spec) |> should.equal(Some("first"))
   container.labels(spec) |> should.equal([#("team", "core")])
+}
+
+// ---------------------------------------------------------------------------
+// Typed output: password and the URL for containers on the same network.
+// ---------------------------------------------------------------------------
+
+fn extract(f: formula.Formula(output), ports: List(Int)) -> output {
+  ports
+  |> list.map(fn(port) { #(#(port, "tcp"), port + 10_000) })
+  |> synthetic_container
+  |> formula.extract(f, _)
+  |> should.be_ok
+}
+
+pub fn network_url_requires_network_and_name_test() {
+  let network_url = fn(config) {
+    extract(redis.formula(config), [6379]).network_url
+  }
+  redis.new() |> network_url |> should.equal(None)
+  redis.new() |> redis.with_name("cache") |> network_url |> should.equal(None)
+  redis.new()
+  |> redis.on_network_name("net")
+  |> network_url
+  |> should.equal(None)
+}
+
+pub fn network_url_follows_with_spec_test() {
+  let cache =
+    redis.new()
+    |> redis.with_spec(container.on_network(_, "net"))
+    |> redis.with_spec(container.with_name(_, "cache"))
+    |> redis.formula
+    |> extract([6379])
+  cache.network_url |> should.equal(Some("redis://cache:6379"))
+}
+
+pub fn postgres_output_test() {
+  let out =
+    postgres.new()
+    |> postgres.with_username("app")
+    |> postgres.with_database("app")
+    |> postgres.with_password("p@ss")
+    |> postgres.on_network_name("net")
+    |> postgres.with_name("svc")
+    |> postgres.formula
+    |> extract([5432])
+  out.connection_url
+  |> should.equal("postgresql://app:p%40ss@127.0.0.1:15432/app")
+  out.network_url
+  |> should.equal(Some("postgresql://app:p%40ss@svc:5432/app"))
+  cowl.with_secret(out.password, fn(p) { p }) |> should.equal("p@ss")
+}
+
+pub fn mysql_output_test() {
+  let out =
+    mysql.new()
+    |> mysql.with_username("app")
+    |> mysql.with_database("app")
+    |> mysql.with_password("p@ss")
+    |> mysql.on_network_name("net")
+    |> mysql.with_name("svc")
+    |> mysql.formula
+    |> extract([3306])
+  out.connection_url
+  |> should.equal("mysql://app:p%40ss@127.0.0.1:13306/app")
+  out.network_url
+  |> should.equal(Some("mysql://app:p%40ss@svc:3306/app"))
+  cowl.with_secret(out.password, fn(p) { p }) |> should.equal("p@ss")
+}
+
+pub fn mongo_output_test() {
+  let out =
+    mongo.new()
+    |> mongo.with_username("app")
+    |> mongo.with_database("app")
+    |> mongo.with_password("p@ss")
+    |> mongo.on_network_name("net")
+    |> mongo.with_name("svc")
+    |> mongo.formula
+    |> extract([27_017])
+  out.connection_url
+  |> should.equal("mongodb://app:p%40ss@127.0.0.1:37017/app?authSource=admin")
+  out.network_url
+  |> should.equal(Some("mongodb://app:p%40ss@svc:27017/app?authSource=admin"))
+  cowl.with_secret(out.password, fn(p) { p }) |> should.equal("p@ss")
+}
+
+pub fn rabbitmq_output_test() {
+  let out =
+    rabbitmq.new()
+    |> rabbitmq.with_username("app")
+    |> rabbitmq.with_password("p@ss")
+    |> rabbitmq.on_network_name("net")
+    |> rabbitmq.with_name("svc")
+    |> rabbitmq.formula
+    |> extract([5672, 15_672])
+  out.amqp_url
+  |> should.equal("amqp://app:p%40ss@127.0.0.1:15672/%2F")
+  out.network_url
+  |> should.equal(Some("amqp://app:p%40ss@svc:5672/%2F"))
+  cowl.with_secret(out.password, fn(p) { p }) |> should.equal("p@ss")
+}
+
+pub fn redis_output_test() {
+  let out =
+    redis.new()
+    |> redis.with_password("p@ss")
+    |> redis.on_network_name("net")
+    |> redis.with_name("svc")
+    |> redis.formula
+    |> extract([6379])
+  out.url
+  |> should.equal("redis://:p%40ss@127.0.0.1:16379")
+  out.network_url
+  |> should.equal(Some("redis://:p%40ss@svc:6379"))
+  let assert Some(password) = out.password
+  cowl.with_secret(password, fn(p) { p }) |> should.equal("p@ss")
 }

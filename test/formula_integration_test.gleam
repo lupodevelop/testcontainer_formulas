@@ -1,3 +1,4 @@
+import gleam/option.{Some}
 import gleam/string
 import gleeunit/should
 
@@ -232,6 +233,34 @@ pub fn mongo_formula_integration_contract_test() {
           Ok(Nil)
         },
       )
+      |> should.be_ok()
+    }
+  }
+}
+
+pub fn network_url_reaches_the_container_integration_test() {
+  case formula_contract.integration_enabled() {
+    False -> Nil
+    True -> {
+      {
+        use net <- testcontainer.with_network("formulas-test-net")
+        use server <- testcontainer.with_formula(
+          postgres.new()
+          |> postgres.with_password("p@ss")
+          |> postgres.on_network(net)
+          |> postgres.with_name("formulas-test-db")
+          |> postgres.formula(),
+        )
+        use client <- testcontainer.with_formula(
+          postgres.new() |> postgres.on_network(net) |> postgres.formula(),
+        )
+        let assert Some(url) = server.network_url
+        let query =
+          testcontainer.exec(client.container, ["psql", url, "-c", "SELECT 1"])
+          |> should.be_ok()
+        query.exit_code |> should.equal(0)
+        Ok(Nil)
+      }
       |> should.be_ok()
     }
   }

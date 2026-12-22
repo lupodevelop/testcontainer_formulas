@@ -21,6 +21,7 @@ import testcontainer/formula
 import testcontainer/network
 import testcontainer/port
 import testcontainer/wait
+import testcontainer_formulas/internal/network_address
 import testcontainer_formulas/internal/readiness
 
 /// Typed output handed to the body of `testcontainer.with_formula/2`.
@@ -32,6 +33,10 @@ pub type PostgresContainer {
     port: Int,
     database: String,
     username: String,
+    password: cowl.Secret(String),
+    /// URL for other containers on the same network. `None` unless the
+    /// container has both a network and a name.
+    network_url: Option(String),
   )
 }
 
@@ -156,26 +161,33 @@ pub fn formula(c: PostgresConfig) -> formula.Formula(PostgresContainer) {
     Some(n) -> with_net |> container.with_name(n)
   }
 
-  formula.new(c.customise(final_spec), fn(running) {
+  let spec = c.customise(final_spec)
+  let url = fn(host, port) {
+    use pass <- cowl.with_secret(c.password)
+    "postgresql://"
+    <> uri.percent_encode(c.username)
+    <> ":"
+    <> uri.percent_encode(pass)
+    <> "@"
+    <> host
+    <> ":"
+    <> int.to_string(port)
+    <> "/"
+    <> uri.percent_encode(c.database)
+  }
+
+  formula.new(spec, fn(running) {
     use mapped_port <- result.try(container.host_port(running, pg_port))
     let host = container.host(running)
-    use pass <- cowl.with_secret(c.password)
     Ok(PostgresContainer(
       container: running,
-      connection_url: "postgresql://"
-        <> uri.percent_encode(c.username)
-        <> ":"
-        <> uri.percent_encode(pass)
-        <> "@"
-        <> host
-        <> ":"
-        <> int.to_string(mapped_port)
-        <> "/"
-        <> uri.percent_encode(c.database),
+      connection_url: url(host, mapped_port),
       host: host,
       port: mapped_port,
       database: c.database,
       username: c.username,
+      password: c.password,
+      network_url: network_address.url(spec, url(_, 5432)),
     ))
   })
 }
