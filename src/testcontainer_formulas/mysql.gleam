@@ -21,6 +21,8 @@ import testcontainer/formula
 import testcontainer/network
 import testcontainer/port
 import testcontainer/wait
+import testcontainer_formulas/internal/network_address
+import testcontainer_formulas/internal/readiness
 
 /// Typed output handed to the body of `testcontainer.with_formula/2`.
 pub type MysqlContainer {
@@ -31,6 +33,10 @@ pub type MysqlContainer {
     port: Int,
     database: String,
     username: String,
+    password: cowl.Secret(String),
+    /// URL for other containers on the same network. `None` unless the
+    /// container has both a network and a name.
+    network_url: Option(String),
   )
 }
 
@@ -45,6 +51,7 @@ pub opaque type MysqlConfig {
     extra_wait: Option(wait.WaitStrategy),
     network: Option(String),
     name: Option(String),
+    customise: fn(container.ContainerSpec) -> container.ContainerSpec,
   )
 }
 
@@ -59,6 +66,7 @@ pub fn new() -> MysqlConfig {
     extra_wait: None,
     network: None,
     name: None,
+    customise: fn(spec) { spec },
   )
 }
 
@@ -76,6 +84,9 @@ pub fn with_database(c: MysqlConfig, db: String) -> MysqlConfig {
   MysqlConfig(..c, database: db)
 }
 
+/// Sets the user of the returned `connection_url`, created at startup. With
+/// `"root"` no extra user is created: `with_password/2` sets the root password
+/// and `with_root_password/2` is ignored.
 pub fn with_username(c: MysqlConfig, user: String) -> MysqlConfig {
   MysqlConfig(..c, username: user)
 }
@@ -126,6 +137,17 @@ pub fn with_name(c: MysqlConfig, n: String) -> MysqlConfig {
   MysqlConfig(..c, name: Some(n))
 }
 
+/// Customises the container with any `testcontainer/container` builder, such as
+/// `with_env` or `with_readonly_bind`. Runs after the formula has configured
+/// it, so `wait_for` replaces the default readiness check. Repeated calls all
+/// apply, in order.
+pub fn with_spec(
+  c: MysqlConfig,
+  customise: fn(container.ContainerSpec) -> container.ContainerSpec,
+) -> MysqlConfig {
+  MysqlConfig(..c, customise: fn(spec) { customise(c.customise(spec)) })
+}
+
 /// Builds the `Formula(MysqlContainer)` ready to pass to
 /// `testcontainer.with_formula/2`.
 pub fn formula(c: MysqlConfig) -> formula.Formula(MysqlContainer) {
@@ -139,19 +161,13 @@ pub fn formula(c: MysqlConfig) -> formula.Formula(MysqlContainer) {
   // second occurrence is the final TCP-ready phase, after init scripts
   // have created `MYSQL_USER`.
   let base_wait = wait.log_times("MY-010931", 2)
-  let wait_strategy = case c.extra_wait {
-    None -> base_wait
-    Some(extra) -> wait.all_of([base_wait, extra])
-  }
 
   let with_creds =
     container.new(c.image)
     |> container.expose_port(mysql_port)
     |> container.with_env("MYSQL_DATABASE", c.database)
-    |> container.with_env("MYSQL_USER", c.username)
-    |> container.with_secret_env("MYSQL_PASSWORD", c.password)
-    |> container.with_secret_env("MYSQL_ROOT_PASSWORD", c.root_password)
-    |> container.wait_for(wait_strategy)
+    |> container.wait_for(readiness.combine(base_wait, c.extra_wait))
+    |> with_credentials(c)
 
   let with_net = case c.network {
     None -> with_creds
@@ -163,26 +179,49 @@ pub fn formula(c: MysqlConfig) -> formula.Formula(MysqlContainer) {
     Some(n) -> with_net |> container.with_name(n)
   }
 
-  formula.new(final_spec, fn(running) {
+  let spec = c.customise(final_spec)
+  let url = fn(host, port) {
+    use pass <- cowl.with_secret(c.password)
+    "mysql://"
+    <> uri.percent_encode(c.username)
+    <> ":"
+    <> uri.percent_encode(pass)
+    <> "@"
+    <> host
+    <> ":"
+    <> int.to_string(port)
+    <> "/"
+    <> uri.percent_encode(c.database)
+  }
+
+  formula.new(spec, fn(running) {
     use mapped_port <- result.try(container.host_port(running, mysql_port))
     let host = container.host(running)
-    let pass = cowl.reveal(c.password)
     Ok(MysqlContainer(
       container: running,
-      connection_url: "mysql://"
-        <> uri.percent_encode(c.username)
-        <> ":"
-        <> uri.percent_encode(pass)
-        <> "@"
-        <> host
-        <> ":"
-        <> int.to_string(mapped_port)
-        <> "/"
-        <> uri.percent_encode(c.database),
+      connection_url: url(host, mapped_port),
       host: host,
       port: mapped_port,
       database: c.database,
       username: c.username,
+      password: c.password,
+      network_url: network_address.url(spec, url(_, 3306)),
     ))
   })
+}
+
+// The image refuses to start when MYSQL_USER is "root".
+fn with_credentials(
+  spec: container.ContainerSpec,
+  c: MysqlConfig,
+) -> container.ContainerSpec {
+  case c.username {
+    "root" ->
+      spec |> container.with_secret_env("MYSQL_ROOT_PASSWORD", c.password)
+    _ ->
+      spec
+      |> container.with_env("MYSQL_USER", c.username)
+      |> container.with_secret_env("MYSQL_PASSWORD", c.password)
+      |> container.with_secret_env("MYSQL_ROOT_PASSWORD", c.root_password)
+  }
 }

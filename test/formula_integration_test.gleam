@@ -1,9 +1,11 @@
+import gleam/option.{Some}
 import gleam/string
 import gleeunit/should
 
 import testcontainer
 
 import formula_contract
+import testcontainer_formulas/mariadb
 import testcontainer_formulas/mongo
 import testcontainer_formulas/mysql
 import testcontainer_formulas/postgres
@@ -31,7 +33,13 @@ pub fn postgres_formula_integration_contract_test() {
           formula_contract.assert_non_empty(pg.username)
 
           let ready =
-            testcontainer.exec(pg.container, ["pg_isready", "-U", pg.username])
+            testcontainer.exec(pg.container, [
+              "pg_isready",
+              "-h",
+              "127.0.0.1",
+              "-U",
+              pg.username,
+            ])
             |> should.be_ok()
           ready.exit_code |> should.equal(0)
           Ok(Nil)
@@ -226,6 +234,143 @@ pub fn mongo_formula_integration_contract_test() {
           Ok(Nil)
         },
       )
+      |> should.be_ok()
+    }
+  }
+}
+
+pub fn mysql_root_user_integration_test() {
+  case formula_contract.integration_enabled() {
+    False -> Nil
+    True -> {
+      testcontainer.with_formula(
+        mysql.new()
+          |> mysql.with_username("root")
+          |> mysql.with_password("secret")
+          |> mysql.formula(),
+        fn(db) {
+          let query =
+            testcontainer.exec(db.container, [
+              "mysql",
+              "-h",
+              "127.0.0.1",
+              "-u",
+              db.username,
+              "-psecret",
+              "--get-server-public-key",
+              "-e",
+              "SELECT 1",
+              db.database,
+            ])
+            |> should.be_ok()
+          query.exit_code |> should.equal(0)
+          Ok(Nil)
+        },
+      )
+      |> should.be_ok()
+    }
+  }
+}
+
+pub fn mariadb_formula_integration_contract_test() {
+  case formula_contract.integration_enabled() {
+    False -> Nil
+    True -> {
+      testcontainer.with_formula(
+        mariadb.new()
+          |> mariadb.with_username("app")
+          |> mariadb.with_password("secret")
+          |> mariadb.formula(),
+        fn(db) {
+          formula_contract.assert_endpoint_contract(
+            db.connection_url,
+            "mysql://",
+            db.host,
+            db.port,
+          )
+          let query =
+            testcontainer.exec(db.container, [
+              "mariadb",
+              "-h",
+              "127.0.0.1",
+              "-u",
+              db.username,
+              "-psecret",
+              "-e",
+              "SELECT 1",
+              db.database,
+            ])
+            |> should.be_ok()
+          query.exit_code |> should.equal(0)
+          Ok(Nil)
+        },
+      )
+      |> should.be_ok()
+    }
+  }
+}
+
+pub fn mariadb_root_user_integration_test() {
+  case formula_contract.integration_enabled() {
+    False -> Nil
+    True -> {
+      testcontainer.with_formula(
+        mariadb.new()
+          |> mariadb.with_username("root")
+          |> mariadb.with_password("secret")
+          |> mariadb.formula(),
+        fn(db) {
+          formula_contract.assert_endpoint_contract(
+            db.connection_url,
+            "mysql://",
+            db.host,
+            db.port,
+          )
+          let query =
+            testcontainer.exec(db.container, [
+              "mariadb",
+              "-h",
+              "127.0.0.1",
+              "-u",
+              db.username,
+              "-psecret",
+              "-e",
+              "SELECT 1",
+              db.database,
+            ])
+            |> should.be_ok()
+          query.exit_code |> should.equal(0)
+          Ok(Nil)
+        },
+      )
+      |> should.be_ok()
+    }
+  }
+}
+
+pub fn network_url_reaches_the_container_integration_test() {
+  case formula_contract.integration_enabled() {
+    False -> Nil
+    True -> {
+      {
+        use net <- testcontainer.with_network("formulas-test-net")
+        use server <- testcontainer.with_formula(
+          postgres.new()
+          |> postgres.with_password("p@ss")
+          |> postgres.on_network(net)
+          |> postgres.with_name("formulas-test-db")
+          |> postgres.formula(),
+        )
+        use client <- testcontainer.with_formula(
+          postgres.new() |> postgres.on_network(net) |> postgres.formula(),
+        )
+        let assert Some(url) = server.network_url
+        let query =
+          testcontainer.exec(client.container, ["psql", url, "-c", "SELECT 1"])
+          |> should.be_ok()
+        query.exit_code |> should.equal(0)
+        Ok(Nil)
+      }
       |> should.be_ok()
     }
   }

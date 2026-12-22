@@ -25,7 +25,7 @@ same way against a real service:
    typed output is populated.
 2. `host`, `port`, and the formatted URL are coherent.
 3. A liveness probe inside the container succeeds: `pg_isready`,
-   `redis-cli PING`, `mysqladmin ping`, `rabbitmq-diagnostics ping`,
+   `redis-cli PING`, `mysqladmin ping`, `mariadb -e`, `rabbitmq-diagnostics ping`,
    or `mongosh ... db.runCommand({ ping: 1 })`.
 
 Run them with:

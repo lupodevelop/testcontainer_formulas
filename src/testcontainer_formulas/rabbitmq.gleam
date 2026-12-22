@@ -1,4 +1,4 @@
-//// RabbitMQ formula. Defaults to `rabbitmq:3-management` with guest creds.
+//// RabbitMQ formula. Defaults to `rabbitmq:4-management` with guest creds.
 ////
 ////     use mq <- testcontainer.with_formula(
 ////       rabbitmq.new()
@@ -20,6 +20,8 @@ import testcontainer/formula
 import testcontainer/network
 import testcontainer/port
 import testcontainer/wait
+import testcontainer_formulas/internal/network_address
+import testcontainer_formulas/internal/readiness
 
 /// Typed output handed to the body of `testcontainer.with_formula/2`.
 pub type RabbitMqContainer {
@@ -32,6 +34,10 @@ pub type RabbitMqContainer {
     management_port: Int,
     username: String,
     vhost: String,
+    password: cowl.Secret(String),
+    /// URL for other containers on the same network. `None` unless the
+    /// container has both a network and a name.
+    network_url: Option(String),
   )
 }
 
@@ -45,19 +51,21 @@ pub opaque type RabbitMqConfig {
     extra_wait: Option(wait.WaitStrategy),
     network: Option(String),
     name: Option(String),
+    customise: fn(container.ContainerSpec) -> container.ContainerSpec,
   )
 }
 
-/// Sensible defaults: `rabbitmq:3-management` / `guest` / `guest` / `/`.
+/// Sensible defaults: `rabbitmq:4-management` / `guest` / `guest` / `/`.
 pub fn new() -> RabbitMqConfig {
   RabbitMqConfig(
-    image: "rabbitmq:3-management",
+    image: "rabbitmq:4-management",
     username: "guest",
     password: cowl.secret("guest"),
     vhost: "/",
     extra_wait: None,
     network: None,
     name: None,
+    customise: fn(spec) { spec },
   )
 }
 
@@ -66,7 +74,7 @@ pub fn with_image(c: RabbitMqConfig, image: String) -> RabbitMqConfig {
   RabbitMqConfig(..c, image: image)
 }
 
-/// Shorthand for `rabbitmq:<version>` (for example `3.13-management`).
+/// Shorthand for `rabbitmq:<version>` (for example `4.4-management`).
 pub fn with_version(c: RabbitMqConfig, version: String) -> RabbitMqConfig {
   RabbitMqConfig(..c, image: "rabbitmq:" <> version)
 }
@@ -113,6 +121,17 @@ pub fn with_name(c: RabbitMqConfig, n: String) -> RabbitMqConfig {
   RabbitMqConfig(..c, name: Some(n))
 }
 
+/// Customises the container with any `testcontainer/container` builder, such as
+/// `with_env` or `with_readonly_bind`. Runs after the formula has configured
+/// it, so `wait_for` replaces the default readiness check. Repeated calls all
+/// apply, in order.
+pub fn with_spec(
+  c: RabbitMqConfig,
+  customise: fn(container.ContainerSpec) -> container.ContainerSpec,
+) -> RabbitMqConfig {
+  RabbitMqConfig(..c, customise: fn(spec) { customise(c.customise(spec)) })
+}
+
 /// Builds the `Formula(RabbitMqContainer)` ready to pass to
 /// `testcontainer.with_formula/2`.
 pub fn formula(c: RabbitMqConfig) -> formula.Formula(RabbitMqContainer) {
@@ -120,10 +139,6 @@ pub fn formula(c: RabbitMqConfig) -> formula.Formula(RabbitMqContainer) {
   let management_port = port.tcp(15_672)
   let base_wait =
     wait.all_of([wait.port(5672), wait.log("Server startup complete")])
-  let wait_strategy = case c.extra_wait {
-    None -> base_wait
-    Some(extra) -> wait.all_of([base_wait, extra])
-  }
 
   let with_creds =
     container.new(c.image)
@@ -132,7 +147,7 @@ pub fn formula(c: RabbitMqConfig) -> formula.Formula(RabbitMqContainer) {
     |> container.with_env("RABBITMQ_DEFAULT_USER", c.username)
     |> container.with_secret_env("RABBITMQ_DEFAULT_PASS", c.password)
     |> container.with_env("RABBITMQ_DEFAULT_VHOST", c.vhost)
-    |> container.wait_for(wait_strategy)
+    |> container.wait_for(readiness.combine(base_wait, c.extra_wait))
 
   let with_net = case c.network {
     None -> with_creds
@@ -144,26 +159,31 @@ pub fn formula(c: RabbitMqConfig) -> formula.Formula(RabbitMqContainer) {
     Some(n) -> with_net |> container.with_name(n)
   }
 
-  formula.new(final_spec, fn(running) {
+  let spec = c.customise(final_spec)
+  let url = fn(host, port) {
+    use pass <- cowl.with_secret(c.password)
+    "amqp://"
+    <> uri.percent_encode(c.username)
+    <> ":"
+    <> uri.percent_encode(pass)
+    <> "@"
+    <> host
+    <> ":"
+    <> int.to_string(port)
+    <> "/"
+    <> uri.percent_encode(c.vhost)
+  }
+
+  formula.new(spec, fn(running) {
     use mapped_amqp <- result.try(container.host_port(running, amqp_port))
     use mapped_management <- result.try(container.host_port(
       running,
       management_port,
     ))
     let host = container.host(running)
-    let pass = cowl.reveal(c.password)
     Ok(RabbitMqContainer(
       container: running,
-      amqp_url: "amqp://"
-        <> uri.percent_encode(c.username)
-        <> ":"
-        <> uri.percent_encode(pass)
-        <> "@"
-        <> host
-        <> ":"
-        <> int.to_string(mapped_amqp)
-        <> "/"
-        <> uri.percent_encode(c.vhost),
+      amqp_url: url(host, mapped_amqp),
       management_url: "http://"
         <> host
         <> ":"
@@ -173,6 +193,8 @@ pub fn formula(c: RabbitMqConfig) -> formula.Formula(RabbitMqContainer) {
       management_port: mapped_management,
       username: c.username,
       vhost: c.vhost,
+      password: c.password,
+      network_url: network_address.url(spec, url(_, 5672)),
     ))
   })
 }

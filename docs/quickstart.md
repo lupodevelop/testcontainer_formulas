@@ -67,6 +67,26 @@ pub fn mysql_test() {
 }
 ```
 
+## MariaDB
+
+```gleam
+import testcontainer
+import testcontainer_formulas/mariadb
+
+pub fn mariadb_test() {
+  use db <- testcontainer.with_formula(
+    mariadb.new()
+    |> mariadb.with_database("app_test")
+    |> mariadb.with_username("app")
+    |> mariadb.with_password("secret")
+    |> mariadb.formula(),
+  )
+
+  let _url = db.connection_url
+  Ok(Nil)
+}
+```
+
 ## Mongo
 
 ```gleam
@@ -107,6 +127,21 @@ pub fn rabbitmq_test() {
 }
 ```
 
+## Customising the container
+
+`with_spec` gives access to every `testcontainer/container` builder. For
+example, to run an init script (the host path must be absolute):
+
+```gleam
+postgres.new()
+|> postgres.with_spec(container.with_readonly_bind(
+  _,
+  "/path/to/schema.sql",
+  "/docker-entrypoint-initdb.d/schema.sql",
+))
+|> postgres.formula()
+```
+
 ## Shared network example
 
 ```gleam
@@ -138,3 +173,6 @@ pub fn stack_test() {
   Ok(Nil)
 }
 ```
+
+From another container on the same network, use `network_url`: here
+`pg.network_url` is `Some("postgresql://postgres:postgres@db:5432/postgres")`.

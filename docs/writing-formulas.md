@@ -62,6 +62,7 @@ pub fn formula(c: FooConfig) -> formula.Formula(FooContainer) {
 - `with_image/2`
 - `with_version/2`
 - `with_extra_wait/2`
+- `with_spec/2`
 - `on_network/2` and `on_network_name/2`
 - `with_name/2`
 - `with_password/2` and `with_secret_password/2` when auth is supported

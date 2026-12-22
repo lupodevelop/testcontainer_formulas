@@ -17,6 +17,8 @@ import testcontainer/formula
 import testcontainer/network
 import testcontainer/port
 import testcontainer/wait
+import testcontainer_formulas/internal/network_address
+import testcontainer_formulas/internal/readiness
 
 /// Typed output handed to the body of `testcontainer.with_formula/2`.
 pub type RedisContainer {
@@ -25,6 +27,10 @@ pub type RedisContainer {
     url: String,
     host: String,
     port: Int,
+    password: Option(cowl.Secret(String)),
+    /// URL for other containers on the same network. `None` unless the
+    /// container has both a network and a name.
+    network_url: Option(String),
   )
 }
 
@@ -36,6 +42,7 @@ pub opaque type RedisConfig {
     extra_wait: Option(wait.WaitStrategy),
     network: Option(String),
     name: Option(String),
+    customise: fn(container.ContainerSpec) -> container.ContainerSpec,
   )
 }
 
@@ -47,6 +54,7 @@ pub fn new() -> RedisConfig {
     extra_wait: None,
     network: None,
     name: None,
+    customise: fn(spec) { spec },
   )
 }
 
@@ -97,30 +105,35 @@ pub fn with_name(c: RedisConfig, n: String) -> RedisConfig {
   RedisConfig(..c, name: Some(n))
 }
 
+/// Customises the container with any `testcontainer/container` builder, such as
+/// `with_env` or `with_readonly_bind`. Runs after the formula has configured
+/// it, so `wait_for` replaces the default readiness check. Repeated calls all
+/// apply, in order.
+pub fn with_spec(
+  c: RedisConfig,
+  customise: fn(container.ContainerSpec) -> container.ContainerSpec,
+) -> RedisConfig {
+  RedisConfig(..c, customise: fn(spec) { customise(c.customise(spec)) })
+}
+
 /// Builds the `Formula(RedisContainer)` ready to pass to
 /// `testcontainer.with_formula/2`.
 pub fn formula(c: RedisConfig) -> formula.Formula(RedisContainer) {
   let redis_port = port.tcp(6379)
   let base_wait = wait.log("Ready to accept connections")
-  let wait_strategy = case c.extra_wait {
-    None -> base_wait
-    Some(extra) -> wait.all_of([base_wait, extra])
-  }
 
   let with_basic =
     container.new(c.image)
     |> container.expose_port(redis_port)
-    |> container.wait_for(wait_strategy)
+    |> container.wait_for(readiness.combine(base_wait, c.extra_wait))
 
   let with_auth = case c.password {
     None -> with_basic
-    Some(pass) ->
+    Some(secret) -> {
+      use pass <- cowl.with_secret(secret)
       with_basic
-      |> container.with_command([
-        "redis-server",
-        "--requirepass",
-        cowl.reveal(pass),
-      ])
+      |> container.with_command(["redis-server", "--requirepass", pass])
+    }
   }
 
   let with_net = case c.network {
@@ -133,24 +146,25 @@ pub fn formula(c: RedisConfig) -> formula.Formula(RedisContainer) {
     Some(n) -> with_net |> container.with_name(n)
   }
 
-  formula.new(final_spec, fn(running) {
+  let spec = c.customise(final_spec)
+  let url = fn(host, port) {
+    let credentials = case c.password {
+      None -> ""
+      Some(pass) -> ":" <> cowl.with_secret(pass, uri.percent_encode) <> "@"
+    }
+    "redis://" <> credentials <> host <> ":" <> int.to_string(port)
+  }
+
+  formula.new(spec, fn(running) {
     use mapped_port <- result.try(container.host_port(running, redis_port))
     let host = container.host(running)
-    let url = case c.password {
-      None -> "redis://" <> host <> ":" <> int.to_string(mapped_port)
-      Some(pass) ->
-        "redis://:"
-        <> uri.percent_encode(cowl.reveal(pass))
-        <> "@"
-        <> host
-        <> ":"
-        <> int.to_string(mapped_port)
-    }
     Ok(RedisContainer(
       container: running,
-      url: url,
+      url: url(host, mapped_port),
       host: host,
       port: mapped_port,
+      password: c.password,
+      network_url: network_address.url(spec, url(_, 6379)),
     ))
   })
 }

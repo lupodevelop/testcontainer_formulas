@@ -21,6 +21,8 @@ import testcontainer/formula
 import testcontainer/network
 import testcontainer/port
 import testcontainer/wait
+import testcontainer_formulas/internal/network_address
+import testcontainer_formulas/internal/readiness
 
 /// Typed output handed to the body of `testcontainer.with_formula/2`.
 pub type MongoContainer {
@@ -31,6 +33,10 @@ pub type MongoContainer {
     port: Int,
     database: String,
     username: String,
+    password: cowl.Secret(String),
+    /// URL for other containers on the same network. `None` unless the
+    /// container has both a network and a name.
+    network_url: Option(String),
   )
 }
 
@@ -45,6 +51,7 @@ pub opaque type MongoConfig {
     extra_wait: Option(wait.WaitStrategy),
     network: Option(String),
     name: Option(String),
+    customise: fn(container.ContainerSpec) -> container.ContainerSpec,
   )
 }
 
@@ -59,6 +66,7 @@ pub fn new() -> MongoConfig {
     extra_wait: None,
     network: None,
     name: None,
+    customise: fn(spec) { spec },
   )
 }
 
@@ -127,6 +135,17 @@ pub fn with_name(c: MongoConfig, n: String) -> MongoConfig {
   MongoConfig(..c, name: Some(n))
 }
 
+/// Customises the container with any `testcontainer/container` builder, such as
+/// `with_env` or `with_readonly_bind`. Runs after the formula has configured
+/// it, so `wait_for` replaces the default readiness check. Repeated calls all
+/// apply, in order.
+pub fn with_spec(
+  c: MongoConfig,
+  customise: fn(container.ContainerSpec) -> container.ContainerSpec,
+) -> MongoConfig {
+  MongoConfig(..c, customise: fn(spec) { customise(c.customise(spec)) })
+}
+
 /// Builds the `Formula(MongoContainer)` ready to pass to
 /// `testcontainer.with_formula/2`.
 pub fn formula(c: MongoConfig) -> formula.Formula(MongoContainer) {
@@ -140,10 +159,6 @@ pub fn formula(c: MongoConfig) -> formula.Formula(MongoContainer) {
       wait.port(27_017),
       wait.log_times("Waiting for connections", 2),
     ])
-  let wait_strategy = case c.extra_wait {
-    None -> base_wait
-    Some(extra) -> wait.all_of([base_wait, extra])
-  }
 
   let with_auth =
     container.new(c.image)
@@ -151,7 +166,7 @@ pub fn formula(c: MongoConfig) -> formula.Formula(MongoContainer) {
     |> container.with_env("MONGO_INITDB_DATABASE", c.database)
     |> container.with_env("MONGO_INITDB_ROOT_USERNAME", c.username)
     |> container.with_secret_env("MONGO_INITDB_ROOT_PASSWORD", c.password)
-    |> container.wait_for(wait_strategy)
+    |> container.wait_for(readiness.combine(base_wait, c.extra_wait))
 
   let with_net = case c.network {
     None -> with_auth
@@ -163,28 +178,35 @@ pub fn formula(c: MongoConfig) -> formula.Formula(MongoContainer) {
     Some(n) -> with_net |> container.with_name(n)
   }
 
-  formula.new(final_spec, fn(running) {
+  let spec = c.customise(final_spec)
+  let url = fn(host, port) {
+    use pass <- cowl.with_secret(c.password)
+    "mongodb://"
+    <> uri.percent_encode(c.username)
+    <> ":"
+    <> uri.percent_encode(pass)
+    <> "@"
+    <> host
+    <> ":"
+    <> int.to_string(port)
+    <> "/"
+    <> uri.percent_encode(c.database)
+    <> "?authSource="
+    <> uri.percent_encode(c.auth_database)
+  }
+
+  formula.new(spec, fn(running) {
     use mapped_port <- result.try(container.host_port(running, mongo_port))
     let host = container.host(running)
-    let pass = cowl.reveal(c.password)
     Ok(MongoContainer(
       container: running,
-      connection_url: "mongodb://"
-        <> uri.percent_encode(c.username)
-        <> ":"
-        <> uri.percent_encode(pass)
-        <> "@"
-        <> host
-        <> ":"
-        <> int.to_string(mapped_port)
-        <> "/"
-        <> uri.percent_encode(c.database)
-        <> "?authSource="
-        <> uri.percent_encode(c.auth_database),
+      connection_url: url(host, mapped_port),
       host: host,
       port: mapped_port,
       database: c.database,
       username: c.username,
+      password: c.password,
+      network_url: network_address.url(spec, url(_, 27_017)),
     ))
   })
 }
