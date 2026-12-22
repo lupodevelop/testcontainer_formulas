@@ -238,6 +238,39 @@ pub fn mongo_formula_integration_contract_test() {
   }
 }
 
+pub fn mysql_root_user_integration_test() {
+  case formula_contract.integration_enabled() {
+    False -> Nil
+    True -> {
+      testcontainer.with_formula(
+        mysql.new()
+          |> mysql.with_username("root")
+          |> mysql.with_password("secret")
+          |> mysql.formula(),
+        fn(db) {
+          let query =
+            testcontainer.exec(db.container, [
+              "mysql",
+              "-h",
+              "127.0.0.1",
+              "-u",
+              db.username,
+              "-psecret",
+              "--get-server-public-key",
+              "-e",
+              "SELECT 1",
+              db.database,
+            ])
+            |> should.be_ok()
+          query.exit_code |> should.equal(0)
+          Ok(Nil)
+        },
+      )
+      |> should.be_ok()
+    }
+  }
+}
+
 pub fn network_url_reaches_the_container_integration_test() {
   case formula_contract.integration_enabled() {
     False -> Nil

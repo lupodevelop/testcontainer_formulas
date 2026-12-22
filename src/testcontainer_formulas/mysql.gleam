@@ -84,6 +84,9 @@ pub fn with_database(c: MysqlConfig, db: String) -> MysqlConfig {
   MysqlConfig(..c, database: db)
 }
 
+/// Sets the user of the returned `connection_url`, created at startup. With
+/// `"root"` no extra user is created: `with_password/2` sets the root password
+/// and `with_root_password/2` is ignored.
 pub fn with_username(c: MysqlConfig, user: String) -> MysqlConfig {
   MysqlConfig(..c, username: user)
 }
@@ -163,10 +166,8 @@ pub fn formula(c: MysqlConfig) -> formula.Formula(MysqlContainer) {
     container.new(c.image)
     |> container.expose_port(mysql_port)
     |> container.with_env("MYSQL_DATABASE", c.database)
-    |> container.with_env("MYSQL_USER", c.username)
-    |> container.with_secret_env("MYSQL_PASSWORD", c.password)
-    |> container.with_secret_env("MYSQL_ROOT_PASSWORD", c.root_password)
     |> container.wait_for(readiness.combine(base_wait, c.extra_wait))
+    |> with_credentials(c)
 
   let with_net = case c.network {
     None -> with_creds
@@ -207,4 +208,20 @@ pub fn formula(c: MysqlConfig) -> formula.Formula(MysqlContainer) {
       network_url: network_address.url(spec, url(_, 3306)),
     ))
   })
+}
+
+// The image refuses to start when MYSQL_USER is "root".
+fn with_credentials(
+  spec: container.ContainerSpec,
+  c: MysqlConfig,
+) -> container.ContainerSpec {
+  case c.username {
+    "root" ->
+      spec |> container.with_secret_env("MYSQL_ROOT_PASSWORD", c.password)
+    _ ->
+      spec
+      |> container.with_env("MYSQL_USER", c.username)
+      |> container.with_secret_env("MYSQL_PASSWORD", c.password)
+      |> container.with_secret_env("MYSQL_ROOT_PASSWORD", c.root_password)
+  }
 }

@@ -378,6 +378,40 @@ pub fn redis_with_spec_applies_every_call_test() {
   container.labels(spec) |> should.equal([#("team", "core")])
 }
 
+fn mysql_env(config: mysql.MysqlConfig) -> fn(String) -> Result(String, Nil) {
+  let env = config |> mysql.formula |> formula.spec |> container.env
+  fn(key) {
+    case list.key_find(env, key) {
+      Ok(secret) -> cowl.with_secret(secret, Ok)
+      Error(Nil) -> Error(Nil)
+    }
+  }
+}
+
+// The mysql image refuses to start when MYSQL_USER is "root".
+pub fn mysql_root_user_test() {
+  let env =
+    mysql.new()
+    |> mysql.with_username("root")
+    |> mysql.with_password("hunter2")
+    |> mysql_env
+  env("MYSQL_USER") |> should.be_error()
+  env("MYSQL_PASSWORD") |> should.be_error()
+  env("MYSQL_ROOT_PASSWORD") |> should.equal(Ok("hunter2"))
+}
+
+pub fn mysql_regular_user_test() {
+  let env =
+    mysql.new()
+    |> mysql.with_username("app")
+    |> mysql.with_password("hunter2")
+    |> mysql.with_root_password("root-secret")
+    |> mysql_env
+  env("MYSQL_USER") |> should.equal(Ok("app"))
+  env("MYSQL_PASSWORD") |> should.equal(Ok("hunter2"))
+  env("MYSQL_ROOT_PASSWORD") |> should.equal(Ok("root-secret"))
+}
+
 // ---------------------------------------------------------------------------
 // Typed output: password and the URL for containers on the same network.
 // ---------------------------------------------------------------------------
