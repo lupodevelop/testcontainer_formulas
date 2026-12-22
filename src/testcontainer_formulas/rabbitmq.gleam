@@ -151,7 +151,7 @@ pub fn formula(c: RabbitMqConfig) -> formula.Formula(RabbitMqContainer) {
       management_port,
     ))
     let host = container.host(running)
-    let pass = cowl.reveal(c.password)
+    use pass <- cowl.with_secret(c.password)
     Ok(RabbitMqContainer(
       container: running,
       amqp_url: "amqp://"

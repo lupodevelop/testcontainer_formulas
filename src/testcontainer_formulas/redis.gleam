@@ -114,13 +114,11 @@ pub fn formula(c: RedisConfig) -> formula.Formula(RedisContainer) {
 
   let with_auth = case c.password {
     None -> with_basic
-    Some(pass) ->
+    Some(secret) -> {
+      use pass <- cowl.with_secret(secret)
       with_basic
-      |> container.with_command([
-        "redis-server",
-        "--requirepass",
-        cowl.reveal(pass),
-      ])
+      |> container.with_command(["redis-server", "--requirepass", pass])
+    }
   }
 
   let with_net = case c.network {
@@ -140,7 +138,7 @@ pub fn formula(c: RedisConfig) -> formula.Formula(RedisContainer) {
       None -> "redis://" <> host <> ":" <> int.to_string(mapped_port)
       Some(pass) ->
         "redis://:"
-        <> uri.percent_encode(cowl.reveal(pass))
+        <> cowl.with_secret(pass, uri.percent_encode)
         <> "@"
         <> host
         <> ":"

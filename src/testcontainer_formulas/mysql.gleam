@@ -166,7 +166,7 @@ pub fn formula(c: MysqlConfig) -> formula.Formula(MysqlContainer) {
   formula.new(final_spec, fn(running) {
     use mapped_port <- result.try(container.host_port(running, mysql_port))
     let host = container.host(running)
-    let pass = cowl.reveal(c.password)
+    use pass <- cowl.with_secret(c.password)
     Ok(MysqlContainer(
       container: running,
       connection_url: "mysql://"
