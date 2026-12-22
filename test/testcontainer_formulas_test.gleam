@@ -11,6 +11,7 @@ import testcontainer/formula
 import testcontainer/wait
 
 import formula_contract
+import testcontainer_formulas/mariadb
 import testcontainer_formulas/mongo
 import testcontainer_formulas/mysql
 import testcontainer_formulas/postgres
@@ -480,6 +481,23 @@ pub fn mysql_output_test() {
   cowl.with_secret(out.password, fn(p) { p }) |> should.equal("p@ss")
 }
 
+pub fn mariadb_output_test() {
+  let out =
+    mariadb.new()
+    |> mariadb.with_username("app")
+    |> mariadb.with_database("app")
+    |> mariadb.with_password("p@ss")
+    |> mariadb.on_network_name("net")
+    |> mariadb.with_name("svc")
+    |> mariadb.formula
+    |> extract([3306])
+  out.connection_url
+  |> should.equal("mysql://app:p%40ss@127.0.0.1:13306/app")
+  out.network_url
+  |> should.equal(Some("mysql://app:p%40ss@svc:3306/app"))
+  cowl.with_secret(out.password, fn(p) { p }) |> should.equal("p@ss")
+}
+
 pub fn mongo_output_test() {
   let out =
     mongo.new()
@@ -527,4 +545,82 @@ pub fn redis_output_test() {
   |> should.equal(Some("redis://:p%40ss@svc:6379"))
   let assert Some(password) = out.password
   cowl.with_secret(password, fn(p) { p }) |> should.equal("p@ss")
+}
+
+pub fn mariadb_builder_smoke_test() {
+  formula_contract.run_builder_contract(fn() {
+    mariadb.new()
+    |> mariadb.with_version("11.8")
+    |> mariadb.with_database("myapp")
+    |> mariadb.with_username("app")
+    |> mariadb.with_password("hunter2")
+    |> mariadb.with_root_password("root-secret")
+    |> mariadb.on_network_name("test-net")
+    |> mariadb.with_name("db")
+    |> mariadb.formula()
+  })
+}
+
+pub fn mariadb_password_not_in_inspect_test() {
+  let cfg = mariadb.new() |> mariadb.with_password("supersecret-leak-canary")
+  let inspected = string.inspect(cfg)
+  string.contains(inspected, "supersecret-leak-canary") |> should.be_false()
+}
+
+pub fn mariadb_extra_wait_timeout_test() {
+  assert_extra_wait_timeout(fn(extra) {
+    mariadb.new() |> mariadb.with_extra_wait(extra) |> mariadb.formula()
+  })
+}
+
+pub fn mariadb_with_spec_test() {
+  assert_with_spec(fn(customise) {
+    mariadb.new() |> mariadb.with_spec(customise) |> mariadb.formula()
+  })
+}
+
+pub fn mariadb_with_spec_applies_every_call_test() {
+  let spec =
+    mariadb.new()
+    |> mariadb.with_spec(container.with_name(_, "first"))
+    |> mariadb.with_spec(container.with_label(_, "team", "core"))
+    |> mariadb.formula()
+    |> formula.spec
+  container.name(spec) |> should.equal(Some("first"))
+  container.labels(spec) |> should.equal([#("team", "core")])
+}
+
+pub fn mariadb_root_user_test() {
+  let env =
+    mariadb.new()
+    |> mariadb.with_username("root")
+    |> mariadb.with_password("hunter2")
+    |> mariadb_env
+  env("MARIADB_USER") |> should.be_error()
+  env("MARIADB_PASSWORD") |> should.be_error()
+  env("MARIADB_ROOT_PASSWORD") |> should.equal(Ok("hunter2"))
+}
+
+pub fn mariadb_regular_user_test() {
+  let env =
+    mariadb.new()
+    |> mariadb.with_username("app")
+    |> mariadb.with_password("hunter2")
+    |> mariadb.with_root_password("root-secret")
+    |> mariadb_env
+  env("MARIADB_USER") |> should.equal(Ok("app"))
+  env("MARIADB_PASSWORD") |> should.equal(Ok("hunter2"))
+  env("MARIADB_ROOT_PASSWORD") |> should.equal(Ok("root-secret"))
+}
+
+fn mariadb_env(
+  config: mariadb.MariadbConfig,
+) -> fn(String) -> Result(String, Nil) {
+  let env = config |> mariadb.formula |> formula.spec |> container.env
+  fn(key) {
+    case list.key_find(env, key) {
+      Ok(secret) -> cowl.with_secret(secret, Ok)
+      Error(Nil) -> Error(Nil)
+    }
+  }
 }

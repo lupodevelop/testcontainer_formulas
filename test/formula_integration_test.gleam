@@ -5,6 +5,7 @@ import gleeunit/should
 import testcontainer
 
 import formula_contract
+import testcontainer_formulas/mariadb
 import testcontainer_formulas/mongo
 import testcontainer_formulas/mysql
 import testcontainer_formulas/postgres
@@ -257,6 +258,82 @@ pub fn mysql_root_user_integration_test() {
               db.username,
               "-psecret",
               "--get-server-public-key",
+              "-e",
+              "SELECT 1",
+              db.database,
+            ])
+            |> should.be_ok()
+          query.exit_code |> should.equal(0)
+          Ok(Nil)
+        },
+      )
+      |> should.be_ok()
+    }
+  }
+}
+
+pub fn mariadb_formula_integration_contract_test() {
+  case formula_contract.integration_enabled() {
+    False -> Nil
+    True -> {
+      testcontainer.with_formula(
+        mariadb.new()
+          |> mariadb.with_username("app")
+          |> mariadb.with_password("secret")
+          |> mariadb.formula(),
+        fn(db) {
+          formula_contract.assert_endpoint_contract(
+            db.connection_url,
+            "mysql://",
+            db.host,
+            db.port,
+          )
+          let query =
+            testcontainer.exec(db.container, [
+              "mariadb",
+              "-h",
+              "127.0.0.1",
+              "-u",
+              db.username,
+              "-psecret",
+              "-e",
+              "SELECT 1",
+              db.database,
+            ])
+            |> should.be_ok()
+          query.exit_code |> should.equal(0)
+          Ok(Nil)
+        },
+      )
+      |> should.be_ok()
+    }
+  }
+}
+
+pub fn mariadb_root_user_integration_test() {
+  case formula_contract.integration_enabled() {
+    False -> Nil
+    True -> {
+      testcontainer.with_formula(
+        mariadb.new()
+          |> mariadb.with_username("root")
+          |> mariadb.with_password("secret")
+          |> mariadb.formula(),
+        fn(db) {
+          formula_contract.assert_endpoint_contract(
+            db.connection_url,
+            "mysql://",
+            db.host,
+            db.port,
+          )
+          let query =
+            testcontainer.exec(db.container, [
+              "mariadb",
+              "-h",
+              "127.0.0.1",
+              "-u",
+              db.username,
+              "-psecret",
               "-e",
               "SELECT 1",
               db.database,
