@@ -20,6 +20,7 @@ import testcontainer/formula
 import testcontainer/network
 import testcontainer/port
 import testcontainer/wait
+import testcontainer_formulas/internal/readiness
 
 /// Typed output handed to the body of `testcontainer.with_formula/2`.
 pub type RabbitMqContainer {
@@ -120,10 +121,6 @@ pub fn formula(c: RabbitMqConfig) -> formula.Formula(RabbitMqContainer) {
   let management_port = port.tcp(15_672)
   let base_wait =
     wait.all_of([wait.port(5672), wait.log("Server startup complete")])
-  let wait_strategy = case c.extra_wait {
-    None -> base_wait
-    Some(extra) -> wait.all_of([base_wait, extra])
-  }
 
   let with_creds =
     container.new(c.image)
@@ -132,7 +129,7 @@ pub fn formula(c: RabbitMqConfig) -> formula.Formula(RabbitMqContainer) {
     |> container.with_env("RABBITMQ_DEFAULT_USER", c.username)
     |> container.with_secret_env("RABBITMQ_DEFAULT_PASS", c.password)
     |> container.with_env("RABBITMQ_DEFAULT_VHOST", c.vhost)
-    |> container.wait_for(wait_strategy)
+    |> container.wait_for(readiness.combine(base_wait, c.extra_wait))
 
   let with_net = case c.network {
     None -> with_creds

@@ -17,6 +17,7 @@ import testcontainer/formula
 import testcontainer/network
 import testcontainer/port
 import testcontainer/wait
+import testcontainer_formulas/internal/readiness
 
 /// Typed output handed to the body of `testcontainer.with_formula/2`.
 pub type RedisContainer {
@@ -102,15 +103,11 @@ pub fn with_name(c: RedisConfig, n: String) -> RedisConfig {
 pub fn formula(c: RedisConfig) -> formula.Formula(RedisContainer) {
   let redis_port = port.tcp(6379)
   let base_wait = wait.log("Ready to accept connections")
-  let wait_strategy = case c.extra_wait {
-    None -> base_wait
-    Some(extra) -> wait.all_of([base_wait, extra])
-  }
 
   let with_basic =
     container.new(c.image)
     |> container.expose_port(redis_port)
-    |> container.wait_for(wait_strategy)
+    |> container.wait_for(readiness.combine(base_wait, c.extra_wait))
 
   let with_auth = case c.password {
     None -> with_basic

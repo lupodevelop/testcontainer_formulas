@@ -6,6 +6,7 @@ import gleeunit/should
 
 import testcontainer/container
 import testcontainer/formula
+import testcontainer/wait
 
 import formula_contract
 import testcontainer_formulas/mongo
@@ -222,4 +223,52 @@ pub fn redis_url_encodes_password_test() {
   // Redis URL: "redis://:<password>@host:port" - password segment must be
   // percent-encoded so `@` does not break the userinfo split.
   string.contains(r.url, "p@ss/word") |> should.be_false()
+}
+
+// ---------------------------------------------------------------------------
+// Readiness timeout: an extra wait can extend the overall timeout of a
+// formula, but never shortens the default one.
+// ---------------------------------------------------------------------------
+
+fn readiness_timeout(f: formula.Formula(output)) -> Int {
+  formula.spec(f) |> container.wait_strategy |> wait.timeout_ms
+}
+
+fn assert_extra_wait_timeout(
+  build: fn(wait.WaitStrategy) -> formula.Formula(output),
+) -> Nil {
+  let default = wait.timeout_ms(wait.none())
+  let extra = fn(ms) { build(wait.none() |> wait.with_timeout(ms)) }
+  readiness_timeout(extra(default * 2)) |> should.equal(default * 2)
+  readiness_timeout(extra(default / 2)) |> should.equal(default)
+}
+
+pub fn postgres_extra_wait_timeout_test() {
+  assert_extra_wait_timeout(fn(extra) {
+    postgres.new() |> postgres.with_extra_wait(extra) |> postgres.formula()
+  })
+}
+
+pub fn mysql_extra_wait_timeout_test() {
+  assert_extra_wait_timeout(fn(extra) {
+    mysql.new() |> mysql.with_extra_wait(extra) |> mysql.formula()
+  })
+}
+
+pub fn mongo_extra_wait_timeout_test() {
+  assert_extra_wait_timeout(fn(extra) {
+    mongo.new() |> mongo.with_extra_wait(extra) |> mongo.formula()
+  })
+}
+
+pub fn rabbitmq_extra_wait_timeout_test() {
+  assert_extra_wait_timeout(fn(extra) {
+    rabbitmq.new() |> rabbitmq.with_extra_wait(extra) |> rabbitmq.formula()
+  })
+}
+
+pub fn redis_extra_wait_timeout_test() {
+  assert_extra_wait_timeout(fn(extra) {
+    redis.new() |> redis.with_extra_wait(extra) |> redis.formula()
+  })
 }

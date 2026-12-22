@@ -21,6 +21,7 @@ import testcontainer/formula
 import testcontainer/network
 import testcontainer/port
 import testcontainer/wait
+import testcontainer_formulas/internal/readiness
 
 /// Typed output handed to the body of `testcontainer.with_formula/2`.
 pub type MongoContainer {
@@ -140,10 +141,6 @@ pub fn formula(c: MongoConfig) -> formula.Formula(MongoContainer) {
       wait.port(27_017),
       wait.log_times("Waiting for connections", 2),
     ])
-  let wait_strategy = case c.extra_wait {
-    None -> base_wait
-    Some(extra) -> wait.all_of([base_wait, extra])
-  }
 
   let with_auth =
     container.new(c.image)
@@ -151,7 +148,7 @@ pub fn formula(c: MongoConfig) -> formula.Formula(MongoContainer) {
     |> container.with_env("MONGO_INITDB_DATABASE", c.database)
     |> container.with_env("MONGO_INITDB_ROOT_USERNAME", c.username)
     |> container.with_secret_env("MONGO_INITDB_ROOT_PASSWORD", c.password)
-    |> container.wait_for(wait_strategy)
+    |> container.wait_for(readiness.combine(base_wait, c.extra_wait))
 
   let with_net = case c.network {
     None -> with_auth
