@@ -90,8 +90,8 @@ pub fn with_secret_password(
   PostgresConfig(..c, password: pass)
 }
 
-/// Adds an extra wait strategy on top of the default
-/// `log("database system is ready to accept connections")`.
+/// Adds an extra wait strategy on top of the default, which runs
+/// `pg_isready` over TCP inside the container. The image must provide it.
 pub fn with_extra_wait(
   c: PostgresConfig,
   s: wait.WaitStrategy,
@@ -120,7 +120,10 @@ pub fn with_name(c: PostgresConfig, n: String) -> PostgresConfig {
 /// `testcontainer.with_formula/2`.
 pub fn formula(c: PostgresConfig) -> formula.Formula(PostgresContainer) {
   let pg_port = port.tcp(5432)
-  let base_wait = wait.log("database system is ready to accept connections")
+  // The image first runs a temporary server, reachable only through the Unix
+  // socket, to execute the init scripts. Probing over TCP skips it and
+  // succeeds only once the final server is up.
+  let base_wait = wait.command(["pg_isready", "-h", "127.0.0.1", "-p", "5432"])
 
   let with_creds =
     container.new(c.image)

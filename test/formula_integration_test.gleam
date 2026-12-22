@@ -31,7 +31,13 @@ pub fn postgres_formula_integration_contract_test() {
           formula_contract.assert_non_empty(pg.username)
 
           let ready =
-            testcontainer.exec(pg.container, ["pg_isready", "-U", pg.username])
+            testcontainer.exec(pg.container, [
+              "pg_isready",
+              "-h",
+              "127.0.0.1",
+              "-U",
+              pg.username,
+            ])
             |> should.be_ok()
           ready.exit_code |> should.equal(0)
           Ok(Nil)
