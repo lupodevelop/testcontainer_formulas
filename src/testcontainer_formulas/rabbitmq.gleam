@@ -1,4 +1,4 @@
-//// RabbitMQ formula. Defaults to `rabbitmq:3-management` with guest creds.
+//// RabbitMQ formula. Defaults to `rabbitmq:4-management` with guest creds.
 ////
 ////     use mq <- testcontainer.with_formula(
 ////       rabbitmq.new()
@@ -55,10 +55,10 @@ pub opaque type RabbitMqConfig {
   )
 }
 
-/// Sensible defaults: `rabbitmq:3-management` / `guest` / `guest` / `/`.
+/// Sensible defaults: `rabbitmq:4-management` / `guest` / `guest` / `/`.
 pub fn new() -> RabbitMqConfig {
   RabbitMqConfig(
-    image: "rabbitmq:3-management",
+    image: "rabbitmq:4-management",
     username: "guest",
     password: cowl.secret("guest"),
     vhost: "/",
@@ -74,7 +74,7 @@ pub fn with_image(c: RabbitMqConfig, image: String) -> RabbitMqConfig {
   RabbitMqConfig(..c, image: image)
 }
 
-/// Shorthand for `rabbitmq:<version>` (for example `3.13-management`).
+/// Shorthand for `rabbitmq:<version>` (for example `4.4-management`).
 pub fn with_version(c: RabbitMqConfig, version: String) -> RabbitMqConfig {
   RabbitMqConfig(..c, image: "rabbitmq:" <> version)
 }
